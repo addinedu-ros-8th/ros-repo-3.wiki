@@ -144,6 +144,8 @@ Offset | Length | Name | Type | Description
 
 ## 3. ROS2 Topic (.msg)
 
+## 4. ROS2 Service (.srv)
 
+## 5. ROS2 Action (.action)
 
 </body></html>
