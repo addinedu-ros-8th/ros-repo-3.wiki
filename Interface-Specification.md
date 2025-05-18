@@ -11,6 +11,7 @@
 | IR             | 상품 요청           | Staff GUI → Main Service | 장바구니 기반 재고 요청         |
 | CD             | 작업 취소 요청       | Staff GUI → Main Service | 진행 중 작업 중단              |
 | TR             | 작업 상태 확인 요청   | Staff GUI → Main Service | 특정 작업의 완료 여부 확인      |
+| TR_NOTIFY        | 작업 상태 변경 알림 | Main Service -> Staff GUI | 작업 상태가 변경될 때 푸시되는 알림 메시지
 | IN             | AI 인식 결과 수신    | AI Server → Main Service | 객체 인식 결과 보고            |
 
 ---
@@ -154,6 +155,54 @@
   "in_progress_names": ["Nike Air Zoom"]
 }
 ```
+
+---
+
+## [TR_NOTIFY] 작업 상태 변경 알림
+
+**방향:** Main Service → Staff GUI
+**설명:** 작업 상태가 변경될 때 Staff GUI에 비동기적으로 푸시되는 알림 메시지.
+**형태:** PUSH (비동기)
+
+---
+
+### 구조
+
+**Push Message**
+
+| Offset | Length | Name               | Type      | Description              |
+| ------ | ------ | ------------------ | --------- | ------------------------ |
+| 0      | 2      | cmd                | char\[2]  | "TR"                     |
+| 2      | 4      | delivery\_id       | uint32    | 작업이 속한 Delivery ID       |
+| 6      | 4      | task\_id           | uint32    | 변경된 Task ID              |
+| 10     | 1      | task\_status       | uint8     | Task 상태 (enum)           |
+| 11     | 32     | shoes\_model\_name | char\[32] | 신발 모델명 (UTF-8 문자열)       |
+| 43     | 8      | timestamp          | uint64    | 상태 변경 시각 (UNIX Epoch ms) |
+
+---
+
+### 상태 코드 (`task_status`)
+
+| 값    | 의미           |
+| ---- | ------------ |
+| 0x00 | TO\_DO       |
+| 0x01 | IN\_PROGRESS |
+| 0x02 | DONE         |
+| 0x03 | CANCELLED    |
+| 0xFF | UNKNOWN      |
+
+---
+
+### 예시
+
+| 필드                 | 값                   |
+| ------------------ | ------------------- |
+| cmd                | "TR"                |
+| delivery\_id       | 1001                |
+| task\_id           | 2005                |
+| task\_status       | 0x01 (IN\_PROGRESS) |
+| shoes\_model\_name | "Nike Air Zoom"     |
+| timestamp          | 1716003600000       |
 
 ---
 
