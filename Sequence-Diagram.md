@@ -143,7 +143,6 @@ participant "Main Service" as Main
 participant "Mobile Controller" as Mobile
 database "Task, Delivery, RosCars" as DB
 
-
 User -> Staff : 작업 요청 클릭
 activate Staff
 Staff -> Main : CreateTaskRequest(item_id, from, to)
@@ -155,13 +154,11 @@ activate DB
 DB --> Main : delivery_id, task_id
 deactivate DB
 
-
 Main -> DB : SELECT * FROM RosCars WHERE status='STANDBY'
 activate DB
 DB --> Main : [RB01, RB02]
 deactivate DB
-Main -> Main : best_roscar = RB01
-
+Main -> Main : best_robot = RB01
 
 Main -> Mobile : AssignTask(task_id, item_id, from, to)
 activate Mobile
@@ -177,10 +174,22 @@ else 수락 실패
 end
 deactivate Mobile
 
-
 loop 작업 진행 중
     Mobile -> Main : TaskProgressUpdate(task_id, 위치, 진행률)
     Main -> DB : UPDATE Task SET progress, location
+end
+
+== 정밀 정지 수행 ==
+
+Mobile -> Main : RequestPrecisionStop(task_id, position)
+Main -> Mobile : PrecisionStopCommand(target_location, tolerance=±5cm)
+Mobile -> Mobile : 정밀 정지 제어 수행
+
+alt 정밀 정지 성공
+    Mobile -> Main : PrecisionStopAck(result=success)
+else 정밀 정지 실패
+    Mobile -> Main : PrecisionStopAck(result=failure, deviation=XXcm)
+    Main -> Main : 예외 처리 또는 수동 개입 필요
 end
 
 Mobile -> Main : TaskCompleteReport(task_id, result=SUCCESS)
