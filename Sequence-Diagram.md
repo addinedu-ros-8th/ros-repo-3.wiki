@@ -404,46 +404,52 @@ end note
 
 ```plantuml
 @startuml
-title AI 기반 인식 및 추론 흐름
+title [AI 기능] 인식 및 추론 처리 흐름
+
 participant "Video Sender" as Video
 participant "Object Detector" as Detector
 participant "AI Module" as AI
 participant "Main Service" as Main
 database "InferenceResult DB" as DB
 
+== 프레임 수신 및 분석 요청 ==
 
 activate Video
-Video -> Detector : MediaFrame(roscar_id=RB02, frame_id=F123, time=14:05:02)
+Video -> Detector : 영상 프레임 수신 (로봇 ID, 프레임 ID, 시간 포함)
 deactivate Video
 
 activate Detector
-Detector -> AI : AnalyzeFrame(F123.jpg, meta: roscar_id, time)
+Detector -> AI : 프레임 분석 요청
 deactivate Detector
 
+== AI 추론 및 결과 전달 ==
 
 activate AI
-AI -> AI : YOLOv8 추론 실행
-AI --> Detector : AIResult(object=Human, confidence=91%)
+AI -> AI : YOLOv8 추론 수행
+AI --> Detector : 인식 결과 반환 (예: 사람, 91%)
 deactivate AI
 
+== 결과 전송 및 판단 ==
+
 activate Detector
-Detector -> Main : InferenceResult(roscar_id, object, confidence, location)
+Detector -> Main : 인식 결과 전달 (객체, 신뢰도, 위치 포함)
 deactivate Detector
 
 activate Main
-Main -> Main : AnalyzeInferenceResult()
+Main -> Main : 객체 기반 상황 판단
 
-alt object == Human
-    Main -> MobileController : EmergencyStop()
-else object == 협업로봇
-    Main -> MobileController : Pause()
-else 기타
-    Main -> Main : UpdateTaskPhase()
+alt 객체가 사람일 경우
+    Main -> MobileController : 긴급 정지 요청
+else 객체가 협업로봇일 경우
+    Main -> MobileController : 일시 정지 요청
+else 기타 객체
+    Main -> Main : 작업 상태 갱신
 end
 
-Main -> DB : INSERT INTO InferenceResult(roscar_id, object, confidence, location, time)
+Main -> DB : 인식 결과 저장
 deactivate Main
 @enduml
+
 ```
 
 ---
