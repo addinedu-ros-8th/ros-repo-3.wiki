@@ -57,77 +57,189 @@ deactivate GUI
 @enduml
 
 ```
+# 2. 재고 조회 및 요청 (inventory_request_flow)
+## 2-1. 상품 정보 조회
 
----
+```plantuml
+@startuml
+title [IS] 상품 정보 조회 및 장바구니 담기 흐름
+
+actor 사용자 as User
+participant "Staff 전용 GUI" as Staff
+participant "Main Service" as Main
+database "상품 관련 DB\n(QR코드, 재고, 모델, 위치)" as DB
+
+== QR 스캔 및 상품 조회 ==
+
+User -> Staff : QR코드 스캔
+activate Staff
+Staff -> Staff : QR코드 데이터 파싱 (예: QR20250430X001)
+
+Staff -> Main : QR코드 기반 상품 조회 요청
+activate Main
+Main -> DB : 상품 정보, 재고, 위치 정보 조회
+activate DB
+DB --> Main : 상품명, 사이즈, 색상, 재고 수량, 보관 위치 반환
+deactivate DB
+Main --> Staff : 상품 상세 정보 응답
+deactivate Main
+
+Staff -> Staff : 화면에 상품 정보 표시
+
+== 장바구니 담기 ==
+
+User -> Staff : "장바구니 담기" 선택
+Staff -> Staff : 장바구니 목록에 항목 추가
+Staff -> Staff : 장바구니 UI 갱신
+
+deactivate Staff
+@enduml
+
+```
+
+## 2-2. 상품 요청
+
+```plantuml
+@startuml
+title [배송] 로봇을 통한 재고 픽업 및 응답 흐름 (수정됨)
+
+actor 사용자 as User
+participant "Staff GUI" as GUI
+participant "Main Service" as Main
+participant "Mobile Controller" as Robot
+database "RosCars DB\n(작업, 배송, 신발 모델, 위치)" as DB
+
+== 재고 요청 시작 ==
+
+User -> GUI : "배송 요청" 버튼 클릭
+activate GUI
+GUI -> Main : 재고 요청 전달 (상품 목록 포함)
+activate Main
+
+note right of Main
+예시:
+- 나이키 101 모델, 수량 2개, 위치 1  
+- 나이키 103 모델, 수량 1개, 위치 2
+end note
+
+Main -> DB : 새로운 배송 요청 생성 (상태: 준비 중)
+activate DB
+DB --> Main : 생성된 배송 ID 반환 (예: DEL-501)
+deactivate DB
+
+== 배송 작업 생성 ==
+
+loop 상품 목록 반복
+    loop 수량만큼 반복
+        Main -> DB : 배송 작업(Task) 정보 요청 (배송 ID 포함)
+        activate DB
+        DB --> Main : 작업 ID 반환
+        deactivate DB
+    end
+end
+
+== 로봇 명령 전달 및 이동 ==
+
+Main -> Robot : 픽업 명령 전송 (배송 ID, 작업 ID 목록 포함)
+activate Robot
+Robot -> DB : 경로 이동 및 재고 정보 업데이트
+activate DB
+DB --> Robot : 업데이트 완료 응답
+deactivate DB
+Robot -> Main : 도착 보고 (배송 완료 상태 전달)
+deactivate Robot
+
+== 응답 및 UI 처리 ==
+
+Main --> GUI : 배송 응답 전송 (배송 ID, 작업 상태 포함)
+deactivate Main
+GUI -> GUI : 배송 상태 표시 (예: 배송중)
+GUI -> GUI : 장바구니 비우기 및 UI 갱신
+deactivate GUI
+
+@enduml
+
+```
 
 # 3. 작업 생성 및 로봇 할당 (task_assignment_flow)
 
 ```plantuml
 @startuml
-title 작업 생성 및 로봇 할당 흐름
+title [배송] 작업 생성 및 로봇 할당 흐름
 
-actor User
+actor 사용자 as User
 participant "Staff GUI" as Staff
 participant "Main Service" as Main
 participant "Mobile Controller" as Mobile
-database "Task, Delivery, RosCars" as DB
+database "RosCars DB\n(Task, Delivery, RosCars)" as DB
 
-User -> Staff : 작업 요청 클릭
+== 작업 요청 시작 ==
+
+User -> Staff : "작업 요청" 클릭
 activate Staff
-Staff -> Main : CreateTaskRequest(item_id, from, to)
+Staff -> Main : 작업 생성 요청 (아이템, 출발지, 도착지 포함)
 deactivate Staff
 
 activate Main
-Main -> DB : INSERT INTO Delivery + Task (status=TO_DO)
+Main -> DB : 배송 및 작업 정보 등록 (상태: 대기 중)
 activate DB
-DB --> Main : delivery_id, task_id
+DB --> Main : 배송 ID, 작업 ID 반환
 deactivate DB
 
-Main -> DB : SELECT * FROM RosCars WHERE status='STANDBY'
-activate DB
-DB --> Main : [RB01, RB02]
-deactivate DB
-Main -> Main : best_robot = RB01
+== 로봇 할당 ==
 
-Main -> Mobile : AssignTask(task_id, item_id, from, to)
+Main -> DB : 대기 중인 로봇 조회
+activate DB
+DB --> Main : 사용 가능 로봇 목록 반환 (예: RB01, RB02)
+deactivate DB
+
+Main -> Main : 최적 로봇 선정 (예: RB01)
+
+Main -> Mobile : 작업 할당 요청 (작업 ID, 경로 정보 포함)
 activate Mobile
-Mobile -> Main : TaskAck(result=success)
+Mobile -> Main : 작업 수락 여부 응답
 
-alt 수락 성공
-    Main -> DB : UPDATE Task, Delivery SET status='IN_PROGRESS'
+alt 로봇이 작업 수락한 경우
+    Main -> DB : 작업 및 배송 상태 갱신 (진행 중)
     activate DB
-    DB --> Main : OK
+    DB --> Main : 완료
     deactivate DB
-else 수락 실패
-    Main -> Main : 재할당 또는 대기 큐 등록
+else 로봇이 수락 거부한 경우
+    Main -> Main : 재할당 시도 또는 대기열 등록
 end
 deactivate Mobile
 
-loop 작업 진행 중
-    Mobile -> Main : TaskProgressUpdate(task_id, 위치, 진행률)
-    Main -> DB : UPDATE Task SET progress, location
+== 작업 진행 중 ==
+
+loop 작업 진행 중 반복
+    Mobile -> Main : 작업 위치 및 진행률 업데이트
+    Main -> DB : 작업 정보 갱신
 end
 
-== 정밀 정지 수행 ==
+== 정밀 정지 요청 및 처리 ==
 
-Mobile -> Main : RequestPrecisionStop(task_id, position)
-Main -> Mobile : PrecisionStopCommand(target_location, tolerance=±5cm)
+Mobile -> Main : 정밀 정지 요청 (작업 ID, 위치)
+Main -> Mobile : 정밀 정지 명령 전달 (목표 위치, 허용 오차 포함)
 Mobile -> Mobile : 정밀 정지 제어 수행
 
 alt 정밀 정지 성공
-    Mobile -> Main : PrecisionStopAck(result=success)
+    Mobile -> Main : 정밀 정지 성공 응답
 else 정밀 정지 실패
-    Mobile -> Main : PrecisionStopAck(result=failure, deviation=XXcm)
-    Main -> Main : 예외 처리 또는 수동 개입 필요
+    Mobile -> Main : 정밀 정지 실패 응답 (편차 포함)
+    Main -> Main : 예외 처리 또는 수동 개입 로직 실행
 end
 
-Mobile -> Main : TaskCompleteReport(task_id, result=SUCCESS)
-Main -> DB : UPDATE Task, Delivery 상태='DONE', 완료시간 저장
-DB --> Main : OK
+== 작업 완료 처리 ==
 
-Main --> Staff : CreateTaskResponse(task_id, result=SUCCESS)
+Mobile -> Main : 작업 완료 보고 (성공 여부 포함)
+Main -> DB : 작업 및 배송 상태 완료로 갱신, 완료 시간 저장
+DB --> Main : 저장 완료
+
+Main --> Staff : 작업 생성 결과 응답 (작업 ID, 성공 여부)
 deactivate Main
+
 @enduml
+
 ```
 
 ---
@@ -136,57 +248,59 @@ deactivate Main
 
 ```plantuml
 @startuml
-title 로봇 상태 확인 / 등록 / 삭제 + 위치 실시간 확인 흐름
+title [관리자 기능] 로봇 상태 확인 / 등록 / 삭제 및 위치 실시간 확인
 
-actor Manager
+actor 관리자 as Manager
 participant "Manager GUI" as GUI
 participant "Main Service" as Main
 participant "Mobile Controller" as Mobile
 database "RosCars DB" as DB
 
+== 로봇 상태 확인, 등록, 삭제 요청 ==
 
-Manager -> GUI : [메뉴 클릭 or 정보 입력]
+Manager -> GUI : 메뉴 클릭 또는 정보 입력
 activate GUI
-GUI -> Main : Request(type, payload)
+GUI -> Main : 요청 전송 (종류 및 데이터 포함)
 deactivate GUI
 
 activate Main
-alt type == "status"
-    Main -> Mobile : GetStatus(roscar_id)
+alt 상태 확인 요청인 경우
+    Main -> Mobile : 로봇 상태 요청 (로봇 ID)
     activate Mobile
-    Mobile --> Main : RobotStatus(...)
+    Mobile --> Main : 로봇 상태 정보 응답
     deactivate Mobile
-    Main --> GUI : RobotStatusResponse(...)
-
-else type == "register"
-    Main -> DB : INSERT INTO RosCars(...)
+    Main --> GUI : 상태 정보 전달
+elseif 등록 요청인 경우
+    Main -> DB : 로봇 정보 등록
     activate DB
-    DB --> Main : OK
+    DB --> Main : 등록 완료
     deactivate DB
-    Main --> GUI : RegisterRobotResponse(success=true)
-
-else type == "delete"
-    Main -> DB : DELETE FROM RosCars WHERE roscar_id=...
+    Main --> GUI : 등록 결과 응답 (성공)
+elseif 삭제 요청인 경우
+    Main -> DB : 로봇 정보 삭제
     activate DB
-    DB --> Main : OK
+    DB --> Main : 삭제 완료
     deactivate DB
-    Main --> GUI : DeleteRobotResponse(success=true)
+    Main --> GUI : 삭제 결과 응답 (성공)
 end
 deactivate Main
 
-Manager -> GUI : [위치 확인 탭 클릭]
+== 로봇 위치 실시간 확인 ==
 
-loop 매 5초마다
-    GUI -> Main : RequestRobotLocation(roscar_id)
+Manager -> GUI : 위치 확인 탭 클릭
+
+loop 일정 주기 반복 (예: 5초마다)
+    GUI -> Main : 로봇 위치 요청 (로봇 ID)
     activate Main
-    Main -> Mobile : GetLocation(roscar_id)
+    Main -> Mobile : 현재 위치 요청
     activate Mobile
-    Mobile --> Main : LocationInfo(x, y, z)
+    Mobile --> Main : 위치 정보 응답 (X, Y, Z 좌표)
     deactivate Mobile
-    Main --> GUI : LocationInfo(...)
+    Main --> GUI : 위치 정보 전달
     deactivate Main
 end
 @enduml
+
 ```
 
 ---
@@ -195,33 +309,46 @@ end
 
 ```plantuml
 @startuml
-title 로그 및 기록 조회 흐름
+title [관리자 기능] 로그 및 기록 조회 흐름
 
-actor Manager
+actor 관리자 as Manager
 participant "Manager GUI" as GUI
 participant "Main Service" as Main
-database "Log DB (Task, Inventory, RosCar, Delivery)" as DB
+database "Log DB\n(작업, 재고, 로봇, 출고 로그 포함)" as DB
 
-loop 각 로그 탭 클릭 시
-    Manager -> GUI : 탭 선택 (작업/재고/로봇/출고)
-    GUI -> Main : RequestLogs(log_type, 기간, 키워드 등)
-    Main -> DB : SELECT * FROM 로그 테이블\nWHERE 조건 (기간, 타입, 키워드)
-    DB --> Main : 로그 결과 N건 반환
-    Main --> GUI : LogResponse(type, count=N)
-    GUI -> GUI : 로그 테이블 렌더링
+loop 로그 탭 클릭 시마다
+    Manager -> GUI : 로그 탭 선택 (예: 작업/재고/로봇/출고)
+    activate GUI
+    GUI -> Main : 로그 조회 요청 (종류, 기간, 키워드 등)
+    deactivate GUI
+
+    activate Main
+    Main -> DB : 로그 데이터 검색 요청 (조건: 기간, 종류, 키워드)
+    activate DB
+    DB --> Main : 로그 결과 반환 (예: 12건)
+    deactivate DB
+
+    Main --> GUI : 로그 조회 응답 전달 (로그 종류 및 건수 포함)
+    deactivate Main
+
+    activate GUI
+    GUI -> GUI : 로그 테이블 시각화 및 표시
+    deactivate GUI
 end
 
 note right of DB
+예시 로그 데이터:
+
 [작업 로그]
-event_id=301, task_id=TASK-1001, event=CANCEL  
-event_id=302, task_id=TASK-1010, event=CANCEL
+- TASK-1001 : 작업 취소됨
+- TASK-1010 : 작업 취소됨
 
-[로봇 이벤트 로그]  
-event_id=RE-001, roscar_id=RB-01, EMERGENCY_STOP  
-event_id=RE-002, roscar_id=RB-03, COLLISION_AVOID
+[로봇 이벤트]
+- RB-01 : 비상 정지
+- RB-03 : 충돌 회피
 end note
-
 @enduml
+
 ```
 
 ---
