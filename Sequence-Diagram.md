@@ -2,12 +2,12 @@
 
 ```plantuml
 @startuml
-title 사용자 단말 초기화 및 인증 공통 흐름
+title 사용자 단말 초기화 및 인증 흐름 (공통)
 
-actor User
-participant "GUI (Staff / Manager)" as GUI
+actor 사용자 as User
+participant "GUI\n(Staff 또는 Manager)" as GUI
 participant "Main Service" as Main
-database "User (user_id, user_name, user_role, password, can_call_roscar)" as DB
+database "사용자 DB" as DB
 
 == GUI 실행 및 서버 연결 ==
 
@@ -15,118 +15,47 @@ User -> GUI : 프로그램 실행
 activate GUI
 GUI -> Main : 서버 연결 요청
 activate Main
-Main --> GUI : 서버 연결 결과\nsuccess=true
+Main --> GUI : 서버 연결 성공 응답
 deactivate Main
 
-alt 서버 연결 성공
+alt 서버 연결이 성공한 경우
     GUI -> GUI : 로그인 화면 표시
-
-    User -> GUI : ID, Password 입력
-    GUI -> Main : LoginRequest(user_name, password)
+    User -> GUI : 아이디 및 비밀번호 입력
+    GUI -> Main : 로그인 요청 전달
     activate Main
 
-    ' 사용자 조회
-    Main -> DB : SELECT * FROM User WHERE user_name = ?
+    Main -> DB : 사용자 정보 조회
     activate DB
-    DB --> Main : user_id, user_name, user_role, can_call_roscar 등
+    DB --> Main : 사용자 정보 반환 (역할, 인증 정보 등)
     deactivate DB
 
-    Main -> Main : 비밀번호 해시 비교
+    Main -> Main : 비밀번호 검증
 
-    alt 비밀번호 일치
-        alt user_role == WORKER
-            Main -> DB : SELECT * FROM gui_layouts WHERE user_id = ?
+    alt 비밀번호가 일치하는 경우
+        alt 사용자가 Staff인 경우
+            Main -> DB : GUI 레이아웃 데이터 조회
             activate DB
-            DB --> Main : layoutData (압축된 JSON)
+            DB --> Main : 레이아웃 데이터 반환
             deactivate DB
-            Main --> GUI : LoginResponse(success=true, user_role=WORKER)
-        else user_role == ADMIN
-            Main -> DB : SELECT * FROM admin_dashboard_data WHERE user_id = ?
+            Main --> GUI : 로그인 성공 (역할: Staff)
+        else 사용자가 Manager인 경우
+            Main -> DB : 대시보드 데이터 조회
             activate DB
-            DB --> Main : dashboardData\n(statusSummary, taskStats, roscarHealth)
+            DB --> Main : 관리자 대시보드 정보 반환
             deactivate DB
-            Main --> GUI : LoginResponse(success=true, user_role=ADMIN)
+            Main --> GUI : 로그인 성공 (역할: Manager)
         end
-    else 비밀번호 불일치
-        Main --> GUI : LoginResponse(success=false, reason="Invalid credentials")
+    else 비밀번호가 틀린 경우
+        Main --> GUI : 로그인 실패 (사유: 인증 실패)
     end
+
     deactivate Main
-else 서버 연결 실패
-    GUI -> GUI : 오류 팝업 표시
+else 서버 연결이 실패한 경우
+    GUI -> GUI : 연결 실패 메시지 표시
 end
 deactivate GUI
 @enduml
-```
 
----
-
-# 2. 재고 조회 및 요청 (inventory_request_flow)
-
-## 상품 정보 조회
-
-```plantuml
-title 재고 조회 및 요청 흐름
-
-actor User
-participant "Staff GUI" as Staff
-participant "Main Service" as Main
-database "QRCode, Inventory, ShoesModel, Location" as DB
-
-User -> Staff : QR 스캔
-activate Staff
-Staff -> Staff : QR 파싱 → qrcode_data=QR20250430X001
-
-Staff -> Main : SearchItemByQRCode(qrcode_data)
-activate Main
-Main -> DB : SELECT name, size, color, quantity, location\nFROM 조인된 테이블\nWHERE qrcode_data = ?
-activate DB
-DB --> Main : 상품 정보 반환\n(Nike Air Zoom, 270, black, 5, R3-S2-B1)
-deactivate DB
-
-Main --> Staff : SearchItemResponse(item, size, quantity, location)
-deactivate Main
-
-Staff -> Staff : GUI에 상품 정보 표시
-```
-
-## 상품 요청
-
-```plantuml
-@startuml
-title 재고 조회 및 요청 흐름
-
-actor User
-participant "Staff GUI" as Staff
-participant "Main Service" as Main
-participant "Mobile Controller" as Mobile
-database "QRCode, Inventory, ShoesModel, Location" as DB
-
-
-User -> Staff : [요청] 클릭
-Staff -> Main : InventoryRequest(item_id, quantity, location)
-activate Main
-
-Main -> DB : INSERT Task, Delivery (TO_DO 상태)
-activate DB
-DB --> Main : task_id=TASK-789
-deactivate DB
-
-Main -> Mobile : PickupCommand(task_id, item_id, from, to)
-activate Mobile
-Mobile -> Mobile : 경로 이동 및 집재
-Mobile -> Main : ArrivalReport(task_id, status=ARRIVED)
-deactivate Mobile
-
-Main --> Staff : TaskStatusUpdate(task_id, status=배송중)
-deactivate Main
-
-Staff -> Staff : 배송중 상태 표시
-
-User -> Staff : [담기] 클릭
-Staff -> Staff : 로컬 캐시 저장 + UI 갱신
-deactivate Staff
-
-@enduml
 ```
 
 ---
